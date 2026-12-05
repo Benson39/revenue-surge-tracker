@@ -155,19 +155,50 @@
 
     /* 左側清單控制區 */
     .scope-tabs {
-      display: grid; grid-template-columns: 1fr 1fr;
+      display: grid; grid-template-columns: 1fr 1fr 1fr;
       border-bottom: 1px solid var(--border);
       background: var(--surface-2);
     }
     .scope-tab {
-      padding: 10px 8px; text-align: center; font-size: 13px; font-weight: 600;
+      padding: 10px 4px; text-align: center; font-size: 12.5px; font-weight: 600;
       color: var(--muted); border: none; background: transparent; cursor: pointer;
-      border-bottom: 2px solid transparent; transition: 0.15s;
+      border-bottom: 2px solid transparent; transition: 0.15s; white-space: nowrap;
     }
     .scope-tab.active {
       color: var(--text); background: var(--surface);
       border-bottom-color: var(--primary);
     }
+
+    /* 自選股收藏星號與增減工具列 */
+    .star-btn {
+      background: transparent; border: none; padding: 0 3px 0 0; margin: 0;
+      font-size: 15px; line-height: 1; cursor: pointer; color: var(--muted);
+      transition: transform 0.12s, color 0.12s; flex-shrink: 0;
+    }
+    .star-btn:hover { transform: scale(1.18); color: #f59e0b; }
+    .star-btn.starred { color: #f59e0b; }
+    .watch-bar {
+      padding: 9px 12px; background: var(--surface-2);
+      border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px;
+    }
+    .watch-row { display: flex; gap: 6px; align-items: center; }
+    .watch-meta-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; color: var(--muted); gap: 6px; flex-wrap: wrap;
+    }
+    .btn-star-detail {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
+      color: #f59e0b;
+    }
+    .btn-star-detail.starred {
+      background: #f59e0b; border-color: #f59e0b; color: #111827;
+    }
+    .del-watch-btn {
+      background: transparent; border: 1px solid var(--border); border-radius: 5px;
+      color: var(--muted); font-size: 11px; padding: 1px 5px; cursor: pointer; margin-left: 4px;
+    }
+    .del-watch-btn:hover { color: var(--up); border-color: var(--up-border); background: var(--up-soft); }
 
     .controls-box { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
     .pills-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
@@ -393,8 +424,25 @@
     <!-- 左側欄：當日公佈 / 本月總覽清單 -->
     <section id="masterPane" class="card master-card">
       <div class="scope-tabs">
-        <button id="scopeTodayBtn" class="scope-tab active">📅 今日最新公佈 (<span id="cntToday">0</span>)</button>
-        <button id="scopeMonthBtn" class="scope-tab">📊 本期已公佈 (<span id="cntMonth">0</span>)</button>
+        <button id="scopeTodayBtn" class="scope-tab active">📅 今日 (<span id="cntToday">0</span>)</button>
+        <button id="scopeMonthBtn" class="scope-tab">📊 本期 (<span id="cntMonth">0</span>)</button>
+        <button id="scopeWatchBtn" class="scope-tab">⭐ 自選 (<span id="cntWatch">0</span>)</button>
+      </div>
+
+      <!-- 自選股專屬增減管理欄位（切換至「⭐ 自選」頁籤時顯示） -->
+      <div id="watchBar" class="watch-bar" style="display:none;">
+        <div class="watch-row">
+          <input id="watchAddInput" type="text" class="input-box" placeholder="輸入代號或股名加入自選（例：2330 或 2330,6526,6739）..." />
+          <button id="watchAddBtn" class="btn btn-primary" style="white-space:nowrap;">＋ 加入</button>
+        </div>
+        <div id="watchAddSuggest" class="search-dropdown" style="display:none; border:1px solid var(--border); border-radius:7px;"></div>
+        <div class="watch-meta-row">
+          <span id="watchHintText">可點選各股旁 ☆ 快速收藏或移除</span>
+          <div style="display:flex; gap:5px;">
+            <button id="watchCopyBtn" class="btn" style="padding:3px 7px; font-size:11px;" title="複製目前所有自選股代號，方便貼到另一台手機或電腦匯入">📋 複製代號</button>
+            <button id="watchClearBtn" class="btn" style="padding:3px 7px; font-size:11px;" title="清空全部自選股">🗑️ 清空</button>
+          </div>
+        </div>
       </div>
 
       <div class="controls-box">
@@ -458,6 +506,7 @@
           </div>
 
           <div class="ext-links">
+            <button id="detailStarBtn" class="btn btn-star-detail" title="加入或移除自選股">☆ 加入自選</button>
             <a id="extMops" href="https://mops.twse.com.tw/mops/#/web/t51sb10" target="_blank" rel="noopener" class="btn">MOPS 觀測站 ↗</a>
             <a id="extSino" href="https://www.sinotrade.com.tw" target="_blank" rel="noopener" class="btn">永豐金營收 ↗</a>
             <a id="extDj" href="https://www.moneydj.com/kmdj/wiki/wikihome.aspx" target="_blank" rel="noopener" class="btn">MoneyDJ 百科 ↗</a>
@@ -656,7 +705,7 @@
     let allItems = [];
     let targetYm = '';
     let rocYm = '';
-    let scopeMode = 'today'; // 'today' | 'month'
+    let scopeMode = 'today'; // 'today' | 'month' | 'watch'
     let filterMode = 'all';
     let sortMode = 'time';
     let searchQuery = '';
@@ -665,6 +714,189 @@
     let chartRange = 60;
     let hoverIdx = null;
     let showCumLine = false;
+
+    // 自選股狀態（預設存於本裝置 localStorage，連線本機伺服器時同步寫入 SQLite）
+    const WATCH_KEY = 'rev_watchlist_v1';
+    let watchlist = [];
+    const watchSummaryCache = {};
+    try {
+      const savedW = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
+      if (Array.isArray(savedW)) watchlist = savedW.filter(x => /^\d{4}$/.test(String(x)));
+    } catch (_) {}
+
+    function isWatched(code) {
+      return watchlist.includes(String(code));
+    }
+
+    function updateWatchCountUI() {
+      document.getElementById('cntWatch').textContent = watchlist.length;
+      updateDetailStarBtn();
+    }
+
+    function updateDetailStarBtn() {
+      const btn = document.getElementById('detailStarBtn');
+      if (!btn || !selectedCode) return;
+      const on = isWatched(selectedCode);
+      btn.classList.toggle('starred', on);
+      btn.textContent = on ? '★ 已在自選' : '☆ 加入自選';
+    }
+
+    async function persistWatchlist() {
+      try {
+        localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist));
+      } catch (_) {}
+      updateWatchCountUI();
+      if (!isCloudStatic) {
+        try {
+          await fetch('/api/watchlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: watchlist })
+          });
+        } catch (_) {}
+      }
+    }
+
+    async function syncWatchlistFromServer() {
+      updateWatchCountUI();
+      if (isCloudStatic) return;
+      try {
+        const r = await fetch('/api/watchlist');
+        if (!r.ok) return;
+        const d = await r.json();
+        const serverList = Array.isArray(d.items) ? d.items : [];
+        if (serverList.length > 0 && watchlist.length === 0) {
+          watchlist = serverList;
+          localStorage.setItem(WATCH_KEY, JSON.stringify(watchlist));
+          updateWatchCountUI();
+        } else if (watchlist.length > 0 && serverList.length === 0) {
+          await persistWatchlist();
+        }
+      } catch (_) {}
+    }
+
+    async function toggleWatchStock(code, rerender = true) {
+      code = String(code).trim();
+      if (!/^\d{4}$/.test(code)) return;
+      const idx = watchlist.indexOf(code);
+      if (idx >= 0) {
+        watchlist.splice(idx, 1);
+      } else {
+        watchlist.unshift(code);
+        ensureWatchSummary(code);
+      }
+      await persistWatchlist();
+      if (rerender) renderList();
+    }
+
+    async function ensureSearchIndexLoaded() {
+      if (cachedSearchIndex) return cachedSearchIndex;
+      try {
+        const r = await fetch('./data/search_index.json');
+        if (r.ok) {
+          const d = await r.json();
+          cachedSearchIndex = d.items || [];
+        }
+      } catch (_) {}
+      return cachedSearchIndex || [];
+    }
+
+    async function ensureWatchSummary(code) {
+      if (allItems.some(x => x.stock_id === code) || watchSummaryCache[code]) return;
+      watchSummaryCache[code] = {
+        stock_id: code,
+        stock_name: '載入中...',
+        market: '',
+        industry: '',
+        ym: '',
+        rev_k: null,
+        mom_pct: null,
+        yoy_pct: null,
+        announced_date: '',
+        announced_time: '--:--',
+        is_today: false,
+        streak: 0,
+        badge: '-',
+        is_pending_month: true
+      };
+      try {
+        const url = !isCloudStatic
+          ? `/api/stock/${encodeURIComponent(code)}`
+          : `./data/stocks/${encodeURIComponent(code)}.json?t=${Date.now()}`;
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('not found');
+        const d = await r.json();
+        const latest = d.latest || {};
+        watchSummaryCache[code] = {
+          stock_id: d.stock_id,
+          stock_name: d.stock_name || code,
+          market: d.market || '',
+          industry: d.industry || '',
+          ym: latest.ym || '',
+          rev_k: latest.rev_k,
+          mom_pct: latest.mom_pct,
+          yoy_pct: latest.yoy_pct,
+          announced_date: latest.announced_date || '',
+          announced_time: latest.announced_time || '--:--',
+          is_today: false,
+          streak: d.streak || 0,
+          badge: d.badge || '-',
+          is_pending_month: (latest.ym !== targetYm)
+        };
+        if (scopeMode === 'watch') renderList();
+      } catch (_) {
+        const idxList = await ensureSearchIndexLoaded();
+        const hit = idxList.find(x => x.stock_id === code);
+        watchSummaryCache[code].stock_name = hit ? hit.short_name : code;
+        if (scopeMode === 'watch') renderList();
+      }
+    }
+
+    async function addWatchFromInput() {
+      const inputEl = document.getElementById('watchAddInput');
+      const hintEl = document.getElementById('watchHintText');
+      const raw = inputEl.value.trim();
+      if (!raw) return;
+
+      const tokens = raw.split(/[\s,，、;；]+/).filter(Boolean);
+      const idxList = await ensureSearchIndexLoaded();
+      const added = [];
+      const notFound = [];
+
+      for (const tk of tokens) {
+        let matchedCode = null;
+        if (/^\d{4}$/.test(tk)) {
+          matchedCode = tk;
+        } else {
+          const hit = idxList.find(x => x.short_name === tk) ||
+                      idxList.find(x => (x.short_name || '').toLowerCase().includes(tk.toLowerCase()));
+          if (hit) matchedCode = hit.stock_id;
+        }
+        if (matchedCode) {
+          if (!watchlist.includes(matchedCode)) {
+            watchlist.unshift(matchedCode);
+            added.push(matchedCode);
+            ensureWatchSummary(matchedCode);
+          }
+        } else {
+          notFound.push(tk);
+        }
+      }
+
+      inputEl.value = '';
+      document.getElementById('watchAddSuggest').style.display = 'none';
+      await persistWatchlist();
+      renderList();
+
+      if (added.length > 0) {
+        hintEl.textContent = `✅ 已加入 ${added.join('、')}` + (notFound.length ? `（查無：${notFound.join('、')}）` : '');
+        selectStock(added[0], false);
+      } else if (notFound.length > 0) {
+        hintEl.textContent = `⚠️ 查無上市櫃標的：${notFound.join('、')}（請輸入 4 碼代號或股名）`;
+      } else {
+        hintEl.textContent = '該檔個股已在您的自選股清單中';
+      }
+    }
 
     const SHARE_COLORS = ['#ef4444', '#3b82f6', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899'];
 
@@ -759,8 +991,12 @@
         document.getElementById('syncStatusText').textContent = `申報期 ${targetYm}`;
       }
 
+      // 同步本機自選股（若連線本機伺服器）
+      await syncWatchlistFromServer();
+      watchlist.forEach(c => ensureWatchSummary(c));
+
       // 若當日尚無公佈個股（例如清晨尚未開盤申報），自動切換至本期總覽避免畫面空白
-      if (!preserveSelection && todayItems.length === 0 && allItems.length > 0) {
+      if (!preserveSelection && scopeMode === 'today' && todayItems.length === 0 && allItems.length > 0) {
         setScope('month', false);
       }
 
@@ -780,11 +1016,28 @@
       scopeMode = mode;
       document.getElementById('scopeTodayBtn').classList.toggle('active', mode === 'today');
       document.getElementById('scopeMonthBtn').classList.toggle('active', mode === 'month');
+      document.getElementById('scopeWatchBtn').classList.toggle('active', mode === 'watch');
+      document.getElementById('watchBar').style.display = mode === 'watch' ? 'flex' : 'none';
+      if (mode === 'watch') {
+        watchlist.forEach(c => ensureWatchSummary(c));
+      }
       if (rerender) renderList();
     }
 
     function getFilteredItems() {
-      let list = scopeMode === 'today' ? allItems.filter(x => x.is_today) : [...allItems];
+      let list;
+      if (scopeMode === 'today') {
+        list = allItems.filter(x => x.is_today);
+      } else if (scopeMode === 'watch') {
+        const byCode = new Map(allItems.map(x => [x.stock_id, x]));
+        list = watchlist.map(code => {
+          if (byCode.has(code)) return byCode.get(code);
+          ensureWatchSummary(code);
+          return watchSummaryCache[code];
+        }).filter(Boolean);
+      } else {
+        list = [...allItems];
+      }
 
       if (filterMode === 'high') list = list.filter(x => x.streak >= 3);
       else if (filterMode === 'high12') list = list.filter(x => x.streak >= 12);
@@ -822,22 +1075,38 @@
       const items = getFilteredItems();
 
       if (items.length === 0) {
-        const hint = scopeMode === 'today'
-          ? '今日目前尚無符合條件之新公佈個股，可點選上方「📊 本期已公佈」檢視本月全部已申報個股，或在搜尋框輸入任意代號查詢。'
-          : '查無符合篩選條件的個股。';
+        const hint = scopeMode === 'watch'
+          ? '尚未加入任何自選股！請在上方輸入代號（例：2330、6526、6739）按「＋ 加入」，或在各清單點擊個股旁的 ☆ 收藏。'
+          : (scopeMode === 'today'
+            ? '今日目前尚無符合條件之新公佈個股，可點選上方「📊 本期」檢視本月全部已申報個股，或切換至「⭐ 自選」追蹤關注標的。'
+            : '查無符合篩選條件的個股。');
         container.innerHTML = `<div class="empty-box">${hint}</div>`;
         return;
       }
 
       container.innerHTML = items.map(it => {
         const isSel = it.stock_id === selectedCode;
-        const timeTag = it.is_today
-          ? `${it.announced_time} 公佈`
-          : (it.announced_time && it.announced_time !== '--:--' ? `${it.announced_date.slice(5)} ${it.announced_time}` : `${it.market}・${it.industry || '一般'}`);
+        const starred = isWatched(it.stock_id);
+        let timeTag;
+        if (it.is_today) {
+          timeTag = `${it.announced_time} 公佈`;
+        } else if (it.is_pending_month) {
+          timeTag = it.ym ? `最新 ${it.ym.slice(5)}月・待公佈本期` : '待公佈本期';
+        } else if (scopeMode === 'watch') {
+          timeTag = `✅ 已公佈 ${it.ym ? it.ym.slice(5) + '月' : ''}`;
+        } else {
+          timeTag = (it.announced_time && it.announced_time !== '--:--')
+            ? `${it.announced_date.slice(5)} ${it.announced_time}`
+            : `${it.market}・${it.industry || '一般'}`;
+        }
+        const removeBtnHtml = scopeMode === 'watch'
+          ? `<button class="del-watch-btn" data-del="${it.stock_id}" title="從自選股移除">✕</button>`
+          : '';
         return `
           <div class="stock-item ${isSel ? 'selected' : ''}" data-code="${it.stock_id}">
             <div style="min-width:0;">
               <div class="s-code-name">
+                <button class="star-btn ${starred ? 'starred' : ''}" data-star="${it.stock_id}" title="${starred ? '從自選股移除' : '加入自選股'}">${starred ? '★' : '☆'}</button>
                 <span class="s-code">${it.stock_id}</span>
                 <span class="s-name">${it.stock_name}</span>
               </div>
@@ -850,12 +1119,27 @@
             <div class="text-right" style="font-weight:700; font-size:13px;">
               <span class="${pctClass(it.yoy_pct)}">${fmtPct(it.yoy_pct)}</span>
             </div>
-            <div class="text-right">
+            <div class="text-right" style="display:flex; align-items:center; justify-content:flex-end;">
               ${renderBadgeHtml(it.streak, it.badge, false)}
+              ${removeBtnHtml}
             </div>
           </div>
         `;
       }).join('');
+
+      container.querySelectorAll('.star-btn').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          toggleWatchStock(btn.getAttribute('data-star'), true);
+        });
+      });
+
+      container.querySelectorAll('.del-watch-btn').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          toggleWatchStock(btn.getAttribute('data-del'), true);
+        });
+      });
 
       container.querySelectorAll('.stock-item').forEach(el => {
         el.addEventListener('click', () => {
@@ -867,6 +1151,7 @@
     async function selectStock(code, switchMobileView = false) {
       selectedCode = code;
       hoverIdx = null;
+      updateDetailStarBtn();
       renderList();
 
       if (switchMobileView && window.innerWidth <= 1024) {
@@ -1334,6 +1619,81 @@
     // 綁定 UI 互動事件
     document.getElementById('scopeTodayBtn').addEventListener('click', () => setScope('today'));
     document.getElementById('scopeMonthBtn').addEventListener('click', () => setScope('month'));
+    document.getElementById('scopeWatchBtn').addEventListener('click', () => setScope('watch'));
+    document.getElementById('detailStarBtn').addEventListener('click', () => {
+      if (selectedCode) toggleWatchStock(selectedCode, true);
+    });
+
+    // 自選股輸入框新增、Enter 送出與即時自動完成建議
+    document.getElementById('watchAddBtn').addEventListener('click', addWatchFromInput);
+    const watchInputEl = document.getElementById('watchAddInput');
+    watchInputEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addWatchFromInput();
+      }
+    });
+    watchInputEl.addEventListener('input', async e => {
+      const q = e.target.value.trim();
+      const sugBox = document.getElementById('watchAddSuggest');
+      if (!q || /[\s,，、]/.test(q)) {
+        sugBox.style.display = 'none';
+        return;
+      }
+      const idxList = await ensureSearchIndexLoaded();
+      const ql = q.toLowerCase();
+      const hits = idxList.filter(it => it.stock_id.includes(ql) || (it.short_name || '').toLowerCase().includes(ql)).slice(0, 8);
+      if (!hits.length) {
+        sugBox.style.display = 'none';
+        return;
+      }
+      sugBox.style.display = 'block';
+      sugBox.innerHTML = hits.map(h => {
+        const added = isWatched(h.stock_id);
+        return `
+          <div class="search-hit" data-wadd="${h.stock_id}">
+            <div><strong class="s-code">${h.stock_id}</strong> <span>${escapeHtml(h.short_name)}</span></div>
+            <span style="color:${added ? '#f59e0b' : 'var(--primary)'}; font-size:11.5px; font-weight:600;">${added ? '★ 已在自選' : '＋ 點擊加入'}</span>
+          </div>
+        `;
+      }).join('');
+      sugBox.querySelectorAll('.search-hit').forEach(el => {
+        el.addEventListener('click', async () => {
+          const cid = el.getAttribute('data-wadd');
+          if (!isWatched(cid)) {
+            await toggleWatchStock(cid, true);
+            document.getElementById('watchHintText').textContent = `✅ 已加入 ${cid}`;
+          }
+          watchInputEl.value = '';
+          sugBox.style.display = 'none';
+          selectStock(cid, false);
+        });
+      });
+    });
+
+    document.getElementById('watchCopyBtn').addEventListener('click', async () => {
+      const hintEl = document.getElementById('watchHintText');
+      if (!watchlist.length) {
+        hintEl.textContent = '目前尚無自選股可複製';
+        return;
+      }
+      const txt = watchlist.join(',');
+      try {
+        await navigator.clipboard.writeText(txt);
+        hintEl.textContent = `📋 已複製 ${watchlist.length} 檔代號（可直接貼到手機/電腦自選輸入框批次匯入）`;
+      } catch (_) {
+        prompt('請複製以下自選股代號清單：', txt);
+      }
+    });
+
+    document.getElementById('watchClearBtn').addEventListener('click', async () => {
+      if (!watchlist.length) return;
+      if (!confirm(`確定要清空全部 ${watchlist.length} 檔自選股嗎？`)) return;
+      watchlist = [];
+      await persistWatchlist();
+      renderList();
+      document.getElementById('watchHintText').textContent = '已清空自選股清單';
+    });
 
     document.querySelectorAll('#filterPills .pill').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1384,13 +1744,29 @@
             return;
           }
           drop.style.display = 'block';
-          drop.innerHTML = `<div style="padding:5px 12px; font-size:11px; color:var(--muted);">全市場上市櫃搜尋結果（點選直接看 5 年營收與簡介）：</div>` +
-            hits.map(h => `
+          drop.innerHTML = `<div style="padding:5px 12px; font-size:11px; color:var(--muted);">全市場上市櫃搜尋結果（點選看圖，點 ☆ 加入自選）：</div>` +
+            hits.map(h => {
+              const st = isWatched(h.stock_id);
+              return `
               <div class="search-hit" data-hit="${h.stock_id}">
-                <div><strong class="s-code">${h.stock_id}</strong> <span>${escapeHtml(h.short_name)}</span></div>
+                <div style="display:flex; align-items:center; gap:5px;">
+                  <button class="star-btn ${st ? 'starred' : ''}" data-sstar="${h.stock_id}" title="${st ? '移除自選' : '加入自選'}">${st ? '★' : '☆'}</button>
+                  <strong class="s-code">${h.stock_id}</strong> <span>${escapeHtml(h.short_name)}</span>
+                </div>
                 <span style="color:var(--muted); font-size:11.5px;">${h.market}・${escapeHtml(h.industry || '')}</span>
               </div>
-            `).join('');
+            `;
+            }).join('');
+          drop.querySelectorAll('[data-sstar]').forEach(btn => {
+            btn.addEventListener('click', async e => {
+              e.stopPropagation();
+              const cid = btn.getAttribute('data-sstar');
+              await toggleWatchStock(cid, true);
+              const nowOn = isWatched(cid);
+              btn.classList.toggle('starred', nowOn);
+              btn.textContent = nowOn ? '★' : '☆';
+            });
+          });
           drop.querySelectorAll('.search-hit').forEach(el => {
             el.addEventListener('click', () => {
               const cid = el.getAttribute('data-hit');
@@ -1461,7 +1837,7 @@
 
     // 鍵盤上下鍵極速看盤
     window.addEventListener('keydown', e => {
-      if (document.activeElement === document.getElementById('searchInput')) return;
+      if (document.activeElement === document.getElementById('searchInput') || document.activeElement === document.getElementById('watchAddInput')) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         const items = getFilteredItems();
         if (!items.length) return;
