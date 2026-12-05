@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rev-tracker-v5';
+const CACHE_NAME = 'rev-tracker-v6';
 const STATIC_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', event => {

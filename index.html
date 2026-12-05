@@ -279,13 +279,21 @@
     .ext-links { display: flex; gap: 6px; flex-wrap: wrap; }
 
     .kpi-grid {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
       margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
     }
-    @media (max-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 640px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .kpi-box-price { grid-column: 1 / -1; }
+    }
     .kpi-box {
       padding: 10px 12px; border-radius: 9px;
       background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .kpi-box-price {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: linear-gradient(135deg, var(--surface-2), rgba(245, 158, 11, 0.08));
     }
     .kpi-label { font-size: 12px; color: var(--muted); }
     .kpi-val { font-size: 17px; font-weight: 800; margin-top: 3px; }
@@ -535,6 +543,11 @@
         </div>
 
         <div class="kpi-grid tabular">
+          <div class="kpi-box kpi-box-price">
+            <div class="kpi-label" id="kpiPriceLabel">最新收盤價</div>
+            <div class="kpi-val" id="kpiClosePrice">--</div>
+            <div class="kpi-sub" id="kpiPriceChange">--</div>
+          </div>
           <div class="kpi-box">
             <div class="kpi-label" id="kpiRevLabel">最新單月營收</div>
             <div class="kpi-val" id="kpiRev">--</div>
@@ -884,6 +897,10 @@
           is_today: false,
           streak: d.streak || 0,
           badge: d.badge || '-',
+          close_price: d.close_price,
+          price_change: d.price_change,
+          price_change_pct: d.price_change_pct,
+          price_date: d.price_date || '',
           is_pending_month: (latest.ym !== targetYm)
         };
         if (scopeMode === 'watch') renderList();
@@ -1145,6 +1162,9 @@
         const removeBtnHtml = scopeMode === 'watch'
           ? `<button class="del-watch-btn" data-del="${it.stock_id}" title="從自選股移除">✕</button>`
           : '';
+        const priceChip = it.close_price != null
+          ? ` · 收 <b class="${pctClass(it.price_change)}">${Number(it.close_price).toLocaleString('zh-TW', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}</b>`
+          : '';
         return `
           <div class="stock-item ${isSel ? 'selected' : ''}" data-code="${it.stock_id}">
             <div style="min-width:0;">
@@ -1153,7 +1173,7 @@
                 <span class="s-code">${it.stock_id}</span>
                 <span class="s-name">${it.stock_name}</span>
               </div>
-              <div class="s-meta">${timeTag}</div>
+              <div class="s-meta">${timeTag}${priceChip}</div>
             </div>
             <div class="text-right">
               <div style="font-weight:600; font-size:13px;">${fmtRevShort(it.rev_k)}</div>
@@ -1258,7 +1278,30 @@
 
       renderSinoRatios(d.sino_ratios);
 
-      // 四格 KPI
+      // 五格 KPI（第 1 格：最新收盤價）
+      const cpEl = document.getElementById('kpiClosePrice');
+      const pcEl = document.getElementById('kpiPriceChange');
+      document.getElementById('kpiPriceLabel').textContent =
+        d.price_date ? `最新收盤價 (${d.price_date})` : '最新收盤價';
+      if (d.close_price != null) {
+        cpEl.textContent = `${Number(d.close_price).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 元`;
+        const chg = d.price_change;
+        const chgPct = d.price_change_pct;
+        const pCls = chg != null && chg !== 0 ? (chg > 0 ? 'up-text' : 'down-text') : '';
+        cpEl.className = `kpi-val ${pCls}`;
+        if (chg != null) {
+          const sign = chg > 0 ? '+' : '';
+          const pctPart = chgPct != null ? ` (${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%)` : '';
+          pcEl.innerHTML = `<span class="${pCls}" style="font-weight:700;">${sign}${chg.toFixed(2)}${pctPart}</span>`;
+        } else {
+          pcEl.textContent = '平盤';
+        }
+      } else {
+        cpEl.textContent = '--';
+        cpEl.className = 'kpi-val';
+        pcEl.textContent = '暫無報價';
+      }
+
       document.getElementById('kpiRevLabel').textContent = `最新單月營收 (${latest.ym || '--'})`;
       document.getElementById('kpiRev').textContent = fmtRevShort(latest.rev_k);
       document.getElementById('kpiRevRaw').textContent = latest.rev_k != null ? `${latest.rev_k.toLocaleString()} 仟元` : '--';
