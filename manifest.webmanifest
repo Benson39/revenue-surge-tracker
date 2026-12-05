@@ -1,0 +1,20 @@
+{
+  "name": "營收飆漲追蹤器",
+  "short_name": "營收追蹤器",
+  "description": "台股上市櫃當日即時公佈營收、創近N個月新高/新低標記、5年營收線圖、永豐金自訂比率與MoneyDJ基本資料速覽",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#dc2626",
+  "orientation": "any",
+  "lang": "zh-TW",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
