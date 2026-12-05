@@ -343,8 +343,29 @@
       border: 1px solid var(--border); font-size: 12.5px; margin-bottom: 8px;
       display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted);
     }
-    .canvas-box { position: relative; width: 100%; height: 270px; touch-action: pan-y; }
+    .canvas-box { position: relative; width: 100%; height: 280px; touch-action: pan-y; }
     canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    .year5-legend {
+      margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .year5-month-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12.5px; font-weight: 700; color: var(--text);
+    }
+    .year5-chips {
+      display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+      font-size: 12.5px;
+    }
+    .year5-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      cursor: pointer; user-select: none; transition: opacity 0.15s;
+    }
+    .year5-chip.dimmed { opacity: 0.35; text-decoration: line-through; }
+    .year5-swatch {
+      width: 11px; height: 11px; border-radius: 2px; display: inline-block; flex-shrink: 0;
+    }
 
     /* 下方基本資料 / 明細表頁籤 */
     .sub-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--surface-2); }
@@ -539,12 +560,12 @@
         <div id="dMopsNote" class="mops-note" style="display:none;"></div>
       </div>
 
-      <!-- 5年營收與年增率雙軸互動圖表 -->
+      <!-- 5年年度營收五線圖（預設）與 5年連續+年增率圖表切換 -->
       <div class="card detail-pad">
         <div class="chart-header">
           <div>
-            <strong style="font-size:14.5px;">近 5 年月營收走勢與年增率線圖</strong>
-            <div class="legend-row" style="margin-top:4px;">
+            <strong id="chartTitleText" style="font-size:15px;">年度營收走勢圖（5年五線比較）</strong>
+            <div id="comboLegendRow" class="legend-row" style="margin-top:4px; display:none;">
               <span><i class="legend-dot" style="background:var(--bar-fill);"></i>單月營收</span>
               <span><i class="legend-dot" style="background:#ef4444;"></i>最新創高</span>
               <span><i class="legend-dot" style="background:var(--yoy-line);"></i>單月年增率 YoY(%)</span>
@@ -555,19 +576,34 @@
             </div>
           </div>
 
-          <div class="range-group">
-            <button data-range="12" class="range-btn">1年</button>
-            <button data-range="36" class="range-btn">3年</button>
-            <button data-range="60" class="range-btn active">5年 (60M)</button>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <div class="range-group" id="chartModeGroup">
+              <button data-cmode="fiveYear" class="range-btn active">📈 5年五線圖</button>
+              <button data-cmode="combo" class="range-btn">📊 年增率線圖</button>
+            </div>
+            <div class="range-group" id="comboRangeGroup" style="display:none;">
+              <button data-range="12" class="range-btn">1年</button>
+              <button data-range="36" class="range-btn">3年</button>
+              <button data-range="60" class="range-btn active">5年</button>
+            </div>
           </div>
         </div>
 
-        <div id="chartReadout" class="readout-bar tabular">
+        <div id="chartReadout" class="readout-bar tabular" style="display:none;">
           <span>將滑鼠移至圖表（或於手機滑動圖表）可檢視各月營收與年增率</span>
         </div>
 
         <div class="canvas-box">
           <canvas id="revCanvas"></canvas>
+        </div>
+
+        <!-- 五線圖專屬：同月 5 年度彩色對照列（仿永豐金年度營收走勢圖底部） -->
+        <div id="year5LegendBox" class="year5-legend tabular">
+          <div class="year5-month-head">
+            <span id="year5MonthLabel">檢視月份：-- 月</span>
+            <span style="font-size:11.5px; font-weight:500; color:var(--muted);">滑動圖表切換 01～12 月｜點年份可隱藏/顯示</span>
+          </div>
+          <div id="year5Chips" class="year5-chips"></div>
         </div>
       </div>
 
@@ -711,9 +747,16 @@
     let searchQuery = '';
     let selectedCode = null;
     let currentDetail = null;
+    let chartMode = 'fiveYear'; // 'fiveYear' (預設5年度五線圖) | 'combo' (5年連續+年增率圖)
     let chartRange = 60;
     let hoverIdx = null;
+    let hoverMonth = null;      // 1..12（五線圖目前懸停之月份）
+    let hiddenYears = new Set(); // 可點擊隱藏之年份
     let showCumLine = false;
+
+    // 五個年度高辨識度配色（對應永豐金年度營收走勢圖由舊到新 5 年）
+    const YEAR5_COLORS_DARK  = ['#0ea5e9', '#f43f8e', '#14b8a6', '#84cc16', '#00e5ff'];
+    const YEAR5_COLORS_LIGHT = ['#0082d9', '#e600c6', '#00a896', '#7cb518', '#00b4e6'];
 
     // 自選股狀態（預設存於本裝置 localStorage，連線本機伺服器時同步寫入 SQLite）
     const WATCH_KEY = 'rev_watchlist_v1';
@@ -1296,6 +1339,12 @@
       `).join('');
 
       const series = d.series || [];
+      hoverMonth = null;
+      hiddenYears.clear();
+      document.getElementById('chartTitleText').textContent =
+        chartMode === 'fiveYear'
+          ? `${d.stock_name}(${d.stock_id}) 年度營收走勢圖`
+          : `${d.stock_name}(${d.stock_id}) 近 5 年月營收與年增率線圖`;
       if (series.length > 0) {
         updateChartReadout(series[series.length - 1], true);
       }
@@ -1421,6 +1470,220 @@
       `;
     }
 
+    function buildFiveYearData(series) {
+      // 依西元年份分組，取最新最多 5 個年度（由舊到新排序，如 2022..2026 對應 111年..115年）
+      const byYear = {};
+      let latestMonth = 12;
+      for (const r of series) {
+        if (!r.ym) continue;
+        const [yStr, mStr] = r.ym.split('-');
+        const y = parseInt(yStr, 10);
+        const m = parseInt(mStr, 10);
+        if (!byYear[y]) byYear[y] = {};
+        byYear[y][m] = r;
+        latestMonth = m;
+      }
+      const allYears = Object.keys(byYear).map(Number).sort((a, b) => a - b);
+      const years = allYears.slice(-5);
+      return { years, byYear, latestMonth };
+    }
+
+    function fmtNiceAxisUnit(maxRevK) {
+      // 營收 >= 10 億使用「億」，其餘使用「百萬」（與永豐金竹陞科技 88百萬/月 呈現一致）
+      if (maxRevK >= 1000000) {
+        return { div: 100000, unit: '億', decimals: maxRevK >= 10000000 ? 0 : 1 };
+      }
+      return { div: 1000, unit: '百萬', decimals: maxRevK >= 50000 ? 0 : 1 };
+    }
+
+    function niceMaxVal(rawMax) {
+      if (rawMax <= 0) return 10;
+      const exp = Math.floor(Math.log10(rawMax));
+      const base = Math.pow(10, exp);
+      const norm = rawMax / base;
+      let nice;
+      if (norm <= 1.2) nice = 1.2;
+      else if (norm <= 1.5) nice = 1.5;
+      else if (norm <= 2) nice = 2;
+      else if (norm <= 2.5) nice = 2.5;
+      else if (norm <= 3) nice = 3;
+      else if (norm <= 4) nice = 4;
+      else if (norm <= 5) nice = 5;
+      else if (norm <= 6) nice = 6;
+      else if (norm <= 8) nice = 8;
+      else nice = 10;
+      return nice * base;
+    }
+
+    function drawFiveYearChart(ctx, W, H, series) {
+      const styles = getComputedStyle(document.documentElement);
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      const gridCol = styles.getPropertyValue('--grid').trim();
+      const mutedCol = styles.getPropertyValue('--muted').trim();
+      const borderCol = styles.getPropertyValue('--border').trim();
+      const palette = isLight ? YEAR5_COLORS_LIGHT : YEAR5_COLORS_DARK;
+
+      const { years, byYear, latestMonth } = buildFiveYearData(series);
+      if (!years.length) return;
+
+      const activeMonth = hoverMonth !== null ? hoverMonth : latestMonth;
+
+      // 計算可見年度之最大值
+      let maxRevK = 1;
+      for (const y of years) {
+        if (hiddenYears.has(y)) continue;
+        for (let m = 1; m <= 12; m++) {
+          const pt = byYear[y][m];
+          if (pt && pt.rev_k > maxRevK) maxRevK = pt.rev_k;
+        }
+      }
+      const { div, unit, decimals } = fmtNiceAxisUnit(maxRevK);
+      const yMax = niceMaxVal((maxRevK / div) * 1.12);
+
+      const padL = 16, padR = 54, padT = 22, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      // 外框
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padL, padT, plotW, plotH);
+
+      ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif';
+
+      // 右上角單位標示
+      ctx.fillStyle = mutedCol;
+      ctx.textAlign = 'right';
+      ctx.fillText(`(${unit}/月)`, W - 4, 14);
+
+      // 水平格線與右軸數值刻度（對應永豐金右軸 0, 50, 100, 150, 200）
+      const ySteps = 4;
+      for (let i = 0; i <= ySteps; i++) {
+        const yPos = padT + (plotH * i) / ySteps;
+        ctx.strokeStyle = gridCol;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, yPos);
+        ctx.lineTo(padL + plotW, yPos);
+        ctx.stroke();
+
+        const val = yMax * (1 - i / ySteps);
+        ctx.fillStyle = mutedCol;
+        ctx.textAlign = 'left';
+        const lbl = val >= 100 ? Math.round(val).toLocaleString() : (val === 0 ? '0' : val.toFixed(decimals));
+        ctx.fillText(lbl, padL + plotW + 6, yPos + 4);
+      }
+
+      // 垂直格線與 X 軸 01 ~ 12 月刻度
+      const xPosForMonth = m => padL + ((m - 0.5) / 12) * plotW;
+      for (let m = 1; m <= 12; m++) {
+        const x = xPosForMonth(m);
+        ctx.strokeStyle = gridCol;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+        ctx.stroke();
+
+        ctx.fillStyle = (m === activeMonth) ? (isLight ? '#dc2626' : '#f8fafc') : mutedCol;
+        ctx.font = (m === activeMonth)
+          ? 'bold 12px -apple-system, BlinkMacSystemFont, sans-serif'
+          : '12px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(m).padStart(2, '0'), x, H - 9);
+      }
+
+      // 垂直虛線準線（標示目前檢視月份）
+      const crossX = xPosForMonth(activeMonth);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = isLight ? 'rgba(71, 85, 105, 0.7)' : 'rgba(148, 163, 184, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(crossX, padT);
+      ctx.lineTo(crossX, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+
+      // 依年度繪製 5 條不同顏色折線 + 方形節點（由舊到新，最新年度最粗最亮在最上層）
+      years.forEach((yr, idx) => {
+        if (hiddenYears.has(yr)) return;
+        const color = palette[(palette.length - years.length + idx) % palette.length];
+        const isLatestYr = idx === years.length - 1;
+        const pts = [];
+        for (let m = 1; m <= 12; m++) {
+          const r = byYear[yr][m];
+          if (r && r.rev_k != null) {
+            const x = xPosForMonth(m);
+            const val = r.rev_k / div;
+            const y = padT + plotH - Math.min(1, Math.max(0, val / yMax)) * plotH;
+            pts.push({ m, x, y, r });
+          }
+        }
+        if (!pts.length) return;
+
+        // 折線
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isLatestYr ? 2.6 : 1.9;
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+
+        // 方形節點（還原永豐金年度五線圖標誌性方塊點）
+        pts.forEach(p => {
+          const isAct = p.m === activeMonth;
+          const sz = isAct ? 8.5 : (isLatestYr ? 7 : 6);
+          ctx.fillStyle = color;
+          ctx.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+          if (isAct) {
+            ctx.strokeStyle = isLight ? '#ffffff' : '#0b1120';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+          }
+        });
+      });
+
+      // 更新底部 5 年度同月彩色數值對照列
+      document.getElementById('year5MonthLabel').textContent =
+        `檢視月份：${String(activeMonth).padStart(2, '0')} 月${hoverMonth === null ? '（最新期別）' : ''}`;
+      const chipsEl = document.getElementById('year5Chips');
+      chipsEl.innerHTML = years.map((yr, idx) => {
+        const color = palette[(palette.length - years.length + idx) % palette.length];
+        const rocY = yr - 1911;
+        const pt = byYear[yr][activeMonth];
+        const isLatestYr = idx === years.length - 1;
+        const dimmed = hiddenYears.has(yr) ? 'dimmed' : '';
+        let valStr = `N/A${unit}/月`;
+        let yoyTag = '';
+        if (pt && pt.rev_k != null) {
+          const v = pt.rev_k / div;
+          const vFmt = v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(decimals);
+          valStr = `${vFmt}${unit}/月`;
+          if (isLatestYr && pt.yoy_pct != null) {
+            yoyTag = ` <span class="${pctClass(pt.yoy_pct)}" style="font-weight:700;">(${fmtPct(pt.yoy_pct)})</span>`;
+          }
+        }
+        return `
+          <span class="year5-chip ${dimmed}" data-yr="${yr}" title="點擊隱藏或顯示 ${rocY}年 (${yr}) 走勢線">
+            <i class="year5-swatch" style="background:${color};"></i>
+            <span style="${isLatestYr ? 'font-weight:700;' : ''}">${valStr} (${rocY}年)${yoyTag}</span>
+          </span>
+        `;
+      }).join('');
+
+      chipsEl.querySelectorAll('.year5-chip').forEach(el => {
+        el.addEventListener('click', () => {
+          const y = parseInt(el.getAttribute('data-yr'), 10);
+          if (hiddenYears.has(y)) hiddenYears.delete(y);
+          else if (hiddenYears.size < years.length - 1) hiddenYears.add(y);
+          drawChart();
+        });
+      });
+    }
+
     function drawChart() {
       const canvas = document.getElementById('revCanvas');
       if (!canvas || !currentDetail || !currentDetail.series || !currentDetail.series.length) return;
@@ -1437,6 +1700,11 @@
       const W = rect.width;
       const H = rect.height;
       ctx.clearRect(0, 0, W, H);
+
+      if (chartMode === 'fiveYear') {
+        drawFiveYearChart(ctx, W, H, currentDetail.series);
+        return;
+      }
 
       const styles = getComputedStyle(document.documentElement);
       const gridCol = styles.getPropertyValue('--grid').trim();
@@ -1589,6 +1857,19 @@
       if (!canvas || !currentDetail || !currentDetail.series) return;
       const rect = canvas.getBoundingClientRect();
       const x = clientX - rect.left;
+
+      if (chartMode === 'fiveYear') {
+        const padL = 16, padR = 54;
+        const plotW = rect.width - padL - padR;
+        if (x < padL || x > rect.width - padR) return;
+        const m = Math.min(12, Math.max(1, Math.floor(((x - padL) / plotW) * 12) + 1));
+        if (hoverMonth !== m) {
+          hoverMonth = m;
+          drawChart();
+        }
+        return;
+      }
+
       const padL = 56, padR = 52;
       const plotW = rect.width - padL - padR;
       if (x < padL || x > rect.width - padR) return;
@@ -1609,11 +1890,36 @@
       if (e.touches[0]) handlePointerOnCanvas(e.touches[0].clientX);
     }, { passive: true });
     revCanvas.addEventListener('mouseleave', () => {
+      if (chartMode === 'fiveYear') {
+        hoverMonth = null;
+        drawChart();
+        return;
+      }
       hoverIdx = null;
       if (currentDetail && currentDetail.series && currentDetail.series.length) {
         updateChartReadout(currentDetail.series[currentDetail.series.length - 1], true);
       }
       drawChart();
+    });
+
+    // 圖表模式切換：5年年度五線圖（預設） vs. 5年連續+年增率圖
+    document.querySelectorAll('#chartModeGroup .range-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        chartMode = btn.getAttribute('data-cmode');
+        document.querySelectorAll('#chartModeGroup .range-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const isFive = chartMode === 'fiveYear';
+        document.getElementById('year5LegendBox').style.display = isFive ? 'flex' : 'none';
+        document.getElementById('comboLegendRow').style.display = isFive ? 'none' : 'flex';
+        document.getElementById('comboRangeGroup').style.display = isFive ? 'none' : 'inline-flex';
+        document.getElementById('chartReadout').style.display = isFive ? 'none' : 'flex';
+        if (currentDetail) {
+          document.getElementById('chartTitleText').textContent = isFive
+            ? `${currentDetail.stock_name}(${currentDetail.stock_id}) 年度營收走勢圖`
+            : `${currentDetail.stock_name}(${currentDetail.stock_id}) 近 5 年月營收與年增率線圖`;
+        }
+        drawChart();
+      });
     });
 
     // 綁定 UI 互動事件
@@ -1778,11 +2084,11 @@
       }, 200);
     });
 
-    document.querySelectorAll('.range-btn').forEach(btn => {
+    document.querySelectorAll('#comboRangeGroup .range-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         chartRange = parseInt(btn.getAttribute('data-range'), 10);
         hoverIdx = null;
-        document.querySelectorAll('.range-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('#comboRangeGroup .range-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         drawChart();
       });
