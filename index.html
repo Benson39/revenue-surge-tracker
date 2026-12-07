@@ -654,9 +654,9 @@
               <div class="kpi-sub" id="sinoOpRankSub">--</div>
             </div>
             <div class="kpi-box">
-              <div class="kpi-label">近 8 季每股現金流量負數</div>
+              <div class="kpi-label">每股現金流量（近 8 季單季）</div>
               <div class="kpi-val" id="sinoCfNeg">--</div>
-              <div class="kpi-sub" id="sinoCfNegSub">越少代表現金流品質越穩健</div>
+              <div class="kpi-sub" id="sinoCfNegSub">來源：永豐金財務比率季表 (Stock_3_1_7_6)</div>
             </div>
           </div>
 
@@ -1456,17 +1456,27 @@
       document.getElementById('sinoOpRankSub').textContent =
         sr.latest_op_per_share != null ? `最新單季 ${sr.latest_op_per_share.toFixed(2)} 元${growthTxt}` : '--';
 
-      // 3. 近 8 季每股現金流量負數個數
+      // 3. 每股現金流量（顯示最新單季數值 ＋ 近 8 季負數次數與季別）
       const cfEl = document.getElementById('sinoCfNeg');
+      const latestCf = (sr.latest_cf_per_share != null)
+        ? sr.latest_cf_per_share
+        : ((sr.quarters && sr.quarters[0]) ? sr.quarters[0].cf_per_share : null);
       if (sr.cf_neg_count != null) {
         const neg = sr.cf_neg_count;
-        const cls = neg === 0 ? 'up-text' : (neg >= 3 ? 'down-text' : '');
-        cfEl.innerHTML = `<span class="${cls}">${neg} 次負數</span> <span style="font-size:13px; color:var(--muted); font-weight:600;">/ ${sr.cf_total_q} 季</span>`;
-        document.getElementById('sinoCfNegSub').textContent =
-          neg === 0 ? '近 8 季現金流全數為正（品質優良）' : (neg >= 3 ? '負數季數偏多，宜留意營運現金流' : '多數季度現金流維持正值');
+        const cfValHtml = latestCf != null
+          ? `<span class="${pctClass(latestCf)}">${Number(latestCf).toFixed(2)} 元</span>`
+          : `<span style="color:var(--muted);">N/A</span>`;
+        const negCls = neg === 0 ? 'up-text' : (neg >= 3 ? 'down-text' : '');
+        cfEl.innerHTML = `${cfValHtml} <span style="font-size:12.5px; color:var(--muted); font-weight:600;">｜<span class="${negCls}">${neg} 次負數</span>/${sr.cf_total_q}季</span>`;
+        const negList = (sr.quarters || [])
+          .filter(q => q.cf_per_share != null && q.cf_per_share < 0)
+          .map(q => `${q.quarter.slice(2)}(${Number(q.cf_per_share).toFixed(2)})`);
+        document.getElementById('sinoCfNegSub').textContent = neg === 0
+          ? '近 8 季單季每股現金流量全數為正'
+          : `負數季：${negList.slice(0, 4).join('、')}${negList.length > 4 ? '…' : ''}`;
       } else {
         cfEl.textContent = '--';
-        document.getElementById('sinoCfNegSub').textContent = '無現金流量資料';
+        document.getElementById('sinoCfNegSub').textContent = '暫無每股現金流量資料';
       }
 
       // 4. 迷你 8 季走勢條（由舊到新排列，最右邊是最新一季）
