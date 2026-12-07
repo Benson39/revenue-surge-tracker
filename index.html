@@ -660,7 +660,14 @@
             </div>
           </div>
 
-          <div id="sinoQ8Strip" class="q8-strip tabular"></div>
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <span id="q8StripTitle" style="font-size:12px; font-weight:700; color:var(--muted);">📊 近 8 季「每股營業利益 (元)」走勢與排名（由舊到新）</span>
+            <div class="range-group" id="q8ModeGroup">
+              <button data-q8mode="op" class="range-btn active" style="padding:2px 8px; font-size:11.5px;">每股營業利益</button>
+              <button data-q8mode="cf" class="range-btn" style="padding:2px 8px; font-size:11.5px;">每股現金流量</button>
+            </div>
+          </div>
+          <div id="sinoQ8Strip" class="q8-strip tabular" style="margin-top:8px; padding-top:0; border-top:none;"></div>
         </div>
 
         <div id="sinoRatioEmpty" class="empty-box" style="display:none; padding:16px;">
@@ -779,6 +786,7 @@
     let hoverMonth = null;      // 1..12（五線圖目前懸停之月份）
     let hiddenYears = new Set(); // 可點擊隱藏之年份
     let showCumLine = false;
+    let q8StripMode = 'op';      // 'op' (每股營業利益) | 'cf' (每股現金流量)
 
     // 五個年度高辨識度配色（對應永豐金年度營收走勢圖由舊到新 5 年）
     const YEAR5_COLORS_DARK  = ['#0ea5e9', '#f43f8e', '#14b8a6', '#84cc16', '#00e5ff'];
@@ -1479,26 +1487,8 @@
         document.getElementById('sinoCfNegSub').textContent = '暫無每股現金流量資料';
       }
 
-      // 4. 迷你 8 季走勢條（由舊到新排列，最右邊是最新一季）
-      const qChrono = [...(sr.quarters || [])].reverse();
-      const maxAbsOp = Math.max(...qChrono.map(q => Math.abs(q.op_per_share || 0)), 0.01);
-      document.getElementById('sinoQ8Strip').innerHTML = qChrono.map((q, idx) => {
-        const isLatest = idx === qChrono.length - 1;
-        const val = q.op_per_share;
-        const pctH = val != null ? Math.max(10, Math.round((Math.abs(val) / maxAbsOp) * 100)) : 8;
-        const barCls = val != null && val < 0 ? 'is-neg' : (q.op_rank === 1 ? 'is-top' : '');
-        const rkCls = q.op_rank === 1 ? 'rank-1' : (q.op_rank === 2 ? 'rank-2' : (q.op_rank >= 7 ? 'rank-low' : ''));
-        return `
-          <div class="q8-col ${isLatest ? 'is-latest' : ''}" title="${q.quarter}｜營業利益佔股本：${q.op_to_capital_pct != null ? q.op_to_capital_pct + '%' : '--'}">
-            <span class="rank-pill ${rkCls}">${q.op_rank != null ? '#' + q.op_rank : '-'}</span>
-            <div class="q8-bar-wrap">
-              <div class="q8-bar ${barCls}" style="height:${pctH}%;"></div>
-            </div>
-            <div class="q8-val ${val != null && val < 0 ? 'down-text' : ''}">${val != null ? val.toFixed(2) : '--'}</div>
-            <div class="q8-lbl">${q.quarter.slice(2)}</div>
-          </div>
-        `;
-      }).join('');
+      // 4. 迷你 8 季走勢條（支援切換「每股營業利益」與「每股現金流量」，由舊到新排列）
+      renderQ8Strip(sr);
 
       // 5. 完整近 8 季明細表（由新到舊）
       tblBody.innerHTML = (sr.quarters || []).map((q, idx) => {
@@ -1514,6 +1504,45 @@
             <td>${q.op_margin_pct != null ? q.op_margin_pct.toFixed(2) + '%' : '--'}</td>
             <td class="${pctClass(q.cf_per_share)}">${q.cf_per_share != null ? q.cf_per_share.toFixed(2) : '--'}</td>
           </tr>
+        `;
+      }).join('');
+    }
+
+    function renderQ8Strip(sr) {
+      if (!sr || !sr.quarters) return;
+      const isOp = q8StripMode === 'op';
+      document.getElementById('q8StripTitle').textContent = isOp
+        ? '📊 近 8 季「每股營業利益 (元)」走勢與排名（由舊到新）'
+        : '💵 近 8 季「每股現金流量 (元)」單季走勢（由舊到新｜永豐金 Stock_3_1_7_6）';
+
+      const qChrono = [...sr.quarters].reverse();
+      const maxAbs = Math.max(
+        ...qChrono.map(q => Math.abs((isOp ? q.op_per_share : q.cf_per_share) || 0)),
+        0.01
+      );
+      document.getElementById('sinoQ8Strip').innerHTML = qChrono.map((q, idx) => {
+        const isLatest = idx === qChrono.length - 1;
+        const val = isOp ? q.op_per_share : q.cf_per_share;
+        const pctH = val != null ? Math.max(10, Math.round((Math.abs(val) / maxAbs) * 100)) : 8;
+        let topTag, barCls;
+        if (isOp) {
+          barCls = val != null && val < 0 ? 'is-neg' : (q.op_rank === 1 ? 'is-top' : '');
+          const rkCls = q.op_rank === 1 ? 'rank-1' : (q.op_rank === 2 ? 'rank-2' : (q.op_rank >= 7 ? 'rank-low' : ''));
+          topTag = `<span class="rank-pill ${rkCls}">${q.op_rank != null ? '#' + q.op_rank : '-'}</span>`;
+        } else {
+          barCls = val != null && val < 0 ? 'is-neg' : (isLatest ? 'is-top' : '');
+          const cfBadgeCls = val != null && val < 0 ? 'rank-low' : 'rank-2';
+          topTag = `<span class="rank-pill ${cfBadgeCls}">${val == null ? '-' : (val < 0 ? '負' : '正')}</span>`;
+        }
+        return `
+          <div class="q8-col ${isLatest ? 'is-latest' : ''}" title="${q.quarter}｜每股營業利益：${q.op_per_share ?? '--'}｜每股現金流量：${q.cf_per_share ?? '--'}">
+            ${topTag}
+            <div class="q8-bar-wrap">
+              <div class="q8-bar ${barCls}" style="height:${pctH}%;"></div>
+            </div>
+            <div class="q8-val ${val != null && val < 0 ? 'down-text' : ''}">${val != null ? Number(val).toFixed(2) : '--'}</div>
+            <div class="q8-lbl">${q.quarter.slice(2)}</div>
+          </div>
         `;
       }).join('');
     }
@@ -1967,6 +1996,17 @@
         updateChartReadout(currentDetail.series[currentDetail.series.length - 1], true);
       }
       drawChart();
+    });
+
+    document.querySelectorAll('#q8ModeGroup .range-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        q8StripMode = btn.getAttribute('data-q8mode');
+        document.querySelectorAll('#q8ModeGroup .range-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (currentDetail && currentDetail.sino_ratios) {
+          renderQ8Strip(currentDetail.sino_ratios);
+        }
+      });
     });
 
     // 圖表模式切換：5年年度五線圖（預設） vs. 5年連續+年增率圖
