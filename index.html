@@ -450,7 +450,7 @@
         <span class="dot-live"></span>
         <span id="syncStatusText">載入資料中...</span>
       </div>
-      <button id="syncNowBtn" class="btn btn-primary" title="點擊立即手動抓取最新營收並重新更新畫面">🔄 立即更新</button>
+      <button id="syncNowBtn" class="btn btn-primary" title="點擊立即手動抓取最新營收與最新收盤股價">🔄 立即更新</button>
       <button id="themeToggleBtn" class="btn" title="切換深色 / 淺色看盤主題">🌓 主題</button>
     </div>
   </header>
@@ -760,6 +760,8 @@
     // 自動偵測執行模式：GitHub Pages 雲端靜態模式 vs. 本機 24h 主機即時 API 模式
     let isCloudStatic = location.hostname.endsWith('github.io') || location.protocol === 'file:';
     let cachedSearchIndex = null;
+    // 雲端模式點擊「立即更新」時直連證交所主站取得之最新即時收盤價覆蓋表
+    const livePriceOverrides = {};
 
     // 狀態管理
     let allItems = [];
@@ -1047,6 +1049,7 @@
       }
 
       allItems = data.items || [];
+      applyLivePriceOverridesToList();
       targetYm = data.target_ym || '';
       rocYm = data.roc_ym || '';
 
@@ -1248,14 +1251,14 @@
           if (!resp.ok) throw new Error('static not found');
           d = await resp.json();
         }
-        currentDetail = d;
-        renderDetail(d);
+        currentDetail = applyLivePriceOverrideToDetail(d);
+        renderDetail(currentDetail);
       } catch (err) {
         try {
-          const resp = await fetch(`./data/stocks/${encodeURIComponent(code)}.json?t=${Date.now()}`);
+          const resp = await fetch(`./data/stocks/${encodeURIComponent(code)}.json?t=${Date.now()}`, { cache: 'no-store' });
           const d = await resp.json();
-          currentDetail = d;
-          renderDetail(d);
+          currentDetail = applyLivePriceOverrideToDetail(d);
+          renderDetail(currentDetail);
         } catch (_) {
           document.getElementById('dName').textContent = '讀取失敗';
         }
@@ -2170,6 +2173,85 @@
       document.getElementById('masterPane').classList.remove('hide-mobile');
     });
 
+    function applyLivePriceOverrideToDetail(d) {
+      if (!d || !d.stock_id) return d;
+      const ov = livePriceOverrides[d.stock_id];
+      if (ov && (!d.price_date || ov.price_date >= d.price_date)) {
+        return { ...d, ...ov };
+      }
+      return d;
+    }
+
+    function applyLivePriceOverridesToList() {
+      for (const it of allItems) {
+        const ov = livePriceOverrides[it.stock_id];
+        if (ov && (!it.price_date || ov.price_date >= it.price_date)) {
+          it.close_price = ov.close_price;
+          it.price_change = ov.price_change;
+          it.price_change_pct = ov.price_change_pct;
+          it.price_date = ov.price_date;
+        }
+      }
+      for (const code of Object.keys(watchSummaryCache)) {
+        const ov = livePriceOverrides[code];
+        const w = watchSummaryCache[code];
+        if (ov && w && (!w.price_date || ov.price_date >= w.price_date)) {
+          w.close_price = ov.close_price;
+          w.price_change = ov.price_change;
+          w.price_change_pct = ov.price_change_pct;
+          w.price_date = ov.price_date;
+        }
+      }
+    }
+
+    // 雲端模式直抓證交所主站每日收盤行情 (支援 CORS)，讓手機 4G/5G 點「立即更新」也能直取最新上市股價
+    async function fetchDirectTwseLatestPrices() {
+      try {
+        const r = await fetch(
+          'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?type=ALLBUT0999&response=json',
+          { cache: 'no-store' }
+        );
+        if (!r.ok) return { count: 0, date: '' };
+        const obj = await r.json();
+        if (obj.stat !== 'OK' || !Array.isArray(obj.tables)) return { count: 0, date: '' };
+        const rawD = String(obj.date || '');
+        const pDate = rawD.length === 8
+          ? `${parseInt(rawD.slice(0, 4), 10) - 1911}/${rawD.slice(4, 6)}/${rawD.slice(6, 8)}`
+          : rawD;
+        let cnt = 0;
+        for (const tbl of obj.tables) {
+          if (!String(tbl.title || '').includes('每日收盤行情')) continue;
+          for (const row of (tbl.data || [])) {
+            if (!Array.isArray(row) || row.length < 11) continue;
+            const code = String(row[0]).trim();
+            if (!/^\d{4}$/.test(code)) continue;
+            const closeP = parseFloat(String(row[8]).replace(/,/g, ''));
+            if (Number.isNaN(closeP) || closeP <= 0) continue;
+            const diffRaw = parseFloat(String(row[10]).replace(/,/g, ''));
+            let chg = null;
+            if (!Number.isNaN(diffRaw)) {
+              const sHtml = String(row[9] || '');
+              chg = sHtml.includes('-') ? -Math.abs(diffRaw) : (sHtml.includes('+') ? Math.abs(diffRaw) : 0);
+            }
+            const chgPct = (chg !== null && (closeP - chg) > 0)
+              ? Math.round((chg / (closeP - chg)) * 10000) / 100
+              : null;
+            livePriceOverrides[code] = {
+              close_price: closeP,
+              price_change: chg,
+              price_change_pct: chgPct,
+              price_date: pDate
+            };
+            cnt++;
+          }
+          break;
+        }
+        return { count: cnt, date: pDate };
+      } catch (_) {
+        return { count: 0, date: '' };
+      }
+    }
+
     function showSyncToast(msg, autoHideMs = 6000) {
       const box = document.getElementById('syncToast');
       const txt = document.getElementById('syncToastMsg');
@@ -2181,34 +2263,40 @@
       }
     }
 
-    // 手動「立即更新」按鍵：本機/區網模式直接向 MOPS 即時抓取並同步推上雲端；雲端行動模式則強制略過快取重新載入最新資料
+    // 手動「立即更新」按鍵：同步抓取最新 MOPS 營收 ＋ 最新股價（收盤價）
     document.getElementById('syncNowBtn').addEventListener('click', async () => {
       const btn = document.getElementById('syncNowBtn');
       btn.disabled = true;
-      btn.textContent = '⏳ 抓取更新中...';
+      btn.textContent = '⏳ 更新股價與營收...';
       try {
-        // 清除暫存快取確保畫面與自選股全數重新載入最新數據
         Object.keys(watchSummaryCache).forEach(k => delete watchSummaryCache[k]);
         cachedSearchIndex = null;
 
         if (!isCloudStatic) {
-          showSyncToast('⏳ 正在向 MOPS 公開資訊觀測站手動抓取最新營收並同步推送雲端...', 0);
-          const r = await fetch('/api/sync', { method: 'POST' });
+          showSyncToast('⏳ 正在向 MOPS、證交所／櫃買與永豐金抓取最新營收與最新股價並推送雲端...', 0);
+          const r = await fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ active_code: selectedCode, watchlist })
+          });
           const d = await r.json();
           await loadList(true);
           if (d.ok) {
-            const cloudNote = d.cloud && d.cloud.pushed ? '｜已同步推送至 GitHub Pages' : '｜雲端已是最新';
-            showSyncToast(`✅ 手動抓取完成：${d.message}${cloudNote}`, 8000);
+            const pNote = d.price_updated ? `｜股價已更新 ${d.price_updated} 檔 (${d.price_date})` : '';
+            const cNote = d.cloud && d.cloud.pushed ? '｜已推送雲端' : '';
+            showSyncToast(`✅ ${d.message}${pNote}${cNote}`, 9000);
             btn.textContent = '✅ 已更新';
           } else {
             showSyncToast(`⚠️ ${d.message || '同步未完成，請稍後再試'}`, 6000);
             btn.textContent = '⚠️ 稍後再試';
           }
         } else {
-          showSyncToast('⏳ 正在強制重新抓取雲端最新營收快照...', 0);
+          showSyncToast('⏳ 正在重新抓取雲端營收並向證交所直取最新收盤價...', 0);
+          const twseRes = await fetchDirectTwseLatestPrices();
           await loadList(true);
+          const pInfo = twseRes.count > 0 ? `｜已直抓證交所最新收盤價 ${twseRes.count} 檔 (${twseRes.date})` : '';
           const syncTxt = document.getElementById('syncStatusText').textContent;
-          showSyncToast(`✅ 已重新抓取最新雲端資料（${syncTxt}）`, 6000);
+          showSyncToast(`✅ 最新營收與股價已更新（${syncTxt}${pInfo}）`, 7500);
           btn.textContent = '✅ 已更新';
         }
       } catch (_) {
