@@ -1035,6 +1035,46 @@
       return `<span class="badge badge-neutral" style="${padStyle}">-</span>`;
     }
 
+    // 強制取得台灣時間 (UTC+8) 之當日日期字串 YYYY-MM-DD，確保每天 00:00:00 準時歸零「今日」計數
+    function getTaipeiTodayStr() {
+      const now = new Date();
+      const tw = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+      const y = tw.getFullYear();
+      const m = String(tw.getMonth() + 1).padStart(2, '0');
+      const d = String(tw.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function refreshTodayFlagsAndCounts() {
+      const twToday = getTaipeiTodayStr();
+      for (const it of allItems) {
+        it.is_today = (it.announced_date === twToday);
+      }
+      const todayCount = allItems.filter(x => x.is_today).length;
+      document.getElementById('cntToday').textContent = todayCount;
+      document.getElementById('cntMonth').textContent = allItems.length;
+      return todayCount;
+    }
+
+    function scheduleTaipeiMidnightReset() {
+      const now = new Date();
+      const twNowMs = now.getTime() + (now.getTimezoneOffset() + 480) * 60000;
+      const twNow = new Date(twNowMs);
+      const nextMidnightTwMs = Date.UTC(
+        twNow.getUTCFullYear(),
+        twNow.getUTCMonth(),
+        twNow.getUTCDate() + 1,
+        0, 0, 2
+      );
+      const delayMs = Math.max(2000, nextMidnightTwMs - twNowMs);
+      setTimeout(() => {
+        refreshTodayFlagsAndCounts();
+        renderList();
+        loadList(true);
+        scheduleTaipeiMidnightReset();
+      }, delayMs);
+    }
+
     async function loadList(preserveSelection = false) {
       let data;
       const bust = `?t=${Date.now()}`;
@@ -1061,9 +1101,7 @@
       targetYm = data.target_ym || '';
       rocYm = data.roc_ym || '';
 
-      const todayItems = allItems.filter(x => x.is_today);
-      document.getElementById('cntToday').textContent = todayItems.length;
-      document.getElementById('cntMonth').textContent = allItems.length;
+      const todayCount = refreshTodayFlagsAndCounts();
       document.getElementById('colRevTitle').textContent = rocYm ? `${rocYm.slice(-2)}月營收` : '當月營收';
 
       if (data.last_sync && data.last_sync.run_at) {
@@ -1077,17 +1115,15 @@
       await syncWatchlistFromServer();
       watchlist.forEach(c => ensureWatchSummary(c));
 
-      // 若當日尚無公佈個股（例如清晨尚未開盤申報），自動切換至本期總覽避免畫面空白
-      if (!preserveSelection && scopeMode === 'today' && todayItems.length === 0 && allItems.length > 0) {
-        setScope('month', false);
-      }
-
       renderList();
 
       if (!preserveSelection || !selectedCode) {
         const visible = getFilteredItems();
         if (visible.length > 0) {
           selectStock(visible[0].stock_id, false);
+        } else if (allItems.length > 0) {
+          // 今日 00:00 剛歸零尚未有新公佈時，保持「📅 今日 (0)」顯示，右側先帶入本期最新一檔避免空白
+          selectStock(allItems[0].stock_id, false);
         }
       } else if (selectedCode) {
         selectStock(selectedCode, false);
@@ -1160,7 +1196,7 @@
         const hint = scopeMode === 'watch'
           ? '尚未加入任何自選股！請在上方輸入代號（例：2330、6526、6739）按「＋ 加入」，或在各清單點擊個股旁的 ☆ 收藏。'
           : (scopeMode === 'today'
-            ? '今日目前尚無符合條件之新公佈個股，可點選上方「📊 本期」檢視本月全部已申報個股，或切換至「⭐ 自選」追蹤關注標的。'
+            ? `今日（${getTaipeiTodayStr().slice(5)}）00:00 已歸零重新計算，目前尚無新公佈個股；可點選上方「📊 本期」查看本月累計已公佈全部個股，或切換至「⭐ 自選」。`
             : '查無符合篩選條件的個股。');
         container.innerHTML = `<div class="empty-box">${hint}</div>`;
         return;
@@ -2385,8 +2421,9 @@
       drawChart();
     });
 
-    // 每 5 分鐘前端自動無感刷新一次最新狀態
+    // 每 5 分鐘前端自動無感刷新一次最新狀態，並啟動每日台灣時間 00:00 自動歸零定時器
     setInterval(() => loadList(true), 5 * 60 * 1000);
+    scheduleTaipeiMidnightReset();
 
     // 啟動載入
     loadList(false);
