@@ -432,9 +432,51 @@
       background: var(--surface); border: 1px solid var(--primary);
       color: var(--text); display: none; align-items: center; justify-content: space-between; gap: 10px;
     }
+
+    /* 雲端行動版登入密碼鎖定畫面 */
+    .auth-gate {
+      position: fixed; inset: 0; z-index: 9999;
+      background: var(--bg);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .auth-card {
+      width: 100%; max-width: 360px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 28px 24px;
+      box-shadow: var(--shadow); text-align: center;
+    }
+    .auth-input {
+      width: 100%; padding: 12px 14px; margin-top: 14px;
+      border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text);
+      font-size: 22px; font-weight: 700; letter-spacing: 0.35em;
+      text-align: center; outline: none;
+    }
+    .auth-input:focus { border-color: var(--primary); }
+    .auth-err {
+      min-height: 20px; margin-top: 8px;
+      font-size: 12.5px; color: var(--up); font-weight: 600;
+    }
   </style>
 </head>
 <body>
+
+  <!-- 雲端行動版登入密碼鎖定畫面（僅於 GitHub Pages 雲端版啟用） -->
+  <div id="authGate" class="auth-gate">
+    <div class="auth-card">
+      <div class="brand-logo" style="width:48px; height:48px; font-size:22px; margin:0 auto 12px auto;">飆</div>
+      <div style="font-size:18px; font-weight:800;">營收飆漲追蹤器</div>
+      <div style="font-size:12.5px; color:var(--muted); margin-top:4px;">雲端行動版・請輸入登入密碼</div>
+      <input id="authPinInput" type="password" inputmode="numeric" maxlength="16" class="auth-input" placeholder="••••" autocomplete="off" />
+      <div id="authErrMsg" class="auth-err"></div>
+      <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted); margin:6px 0 14px 0; cursor:pointer;">
+        <input id="authRememberChk" type="checkbox" checked style="margin:0;" />
+        <span>記住此裝置 30 天（免重複輸入）</span>
+      </label>
+      <button id="authSubmitBtn" class="btn btn-primary" style="width:100%; justify-content:center; padding:10px; font-size:14px;">🔓 登入系統</button>
+    </div>
+  </div>
 
   <!-- 頂部導覽列 -->
   <header class="topbar">
@@ -451,6 +493,7 @@
         <span id="syncStatusText">載入資料中...</span>
       </div>
       <button id="syncNowBtn" class="btn btn-primary" title="點擊立即手動抓取最新營收與最新收盤股價">🔄 立即更新</button>
+      <button id="lockCloudBtn" class="btn" style="display:none;" title="鎖定並登出雲端行動版">🔒 鎖定</button>
       <button id="themeToggleBtn" class="btn" title="切換深色 / 淺色看盤主題">🌓 主題</button>
     </div>
   </header>
@@ -2422,11 +2465,100 @@
     });
 
     // 每 5 分鐘前端自動無感刷新一次最新狀態，並啟動每日台灣時間 00:00 自動歸零定時器
-    setInterval(() => loadList(true), 5 * 60 * 1000);
-    scheduleTaipeiMidnightReset();
+    let appBooted = false;
+    function bootApp() {
+      if (appBooted) return;
+      appBooted = true;
+      setInterval(() => loadList(true), 5 * 60 * 1000);
+      scheduleTaipeiMidnightReset();
+      loadList(false);
+    }
 
-    // 啟動載入
-    loadList(false);
+    // 雲端行動版密碼驗證（僅於 GitHub Pages 網域啟用，密碼採加鹽 SHA-256 雜湊比對）
+    const CLOUD_AUTH_KEY = 'rev_cloud_auth_v1';
+    const CLOUD_PIN_SALT = 'revtracker-2026-pin:';
+    const CLOUD_PIN_HASH = '0618eabd85408268b0283c04528220adcaaff1f3486852f8d920412dcbee3d4c';
+
+    async function sha256Hex(str) {
+      const buf = new TextEncoder().encode(str);
+      const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function hasValidCloudSession() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(CLOUD_AUTH_KEY) || 'null');
+        if (raw && raw.h === CLOUD_PIN_HASH && raw.exp && Date.now() < raw.exp) return true;
+      } catch (_) {}
+      try {
+        if (sessionStorage.getItem(CLOUD_AUTH_KEY) === CLOUD_PIN_HASH) return true;
+      } catch (_) {}
+      return false;
+    }
+
+    function showAuthGate() {
+      const gate = document.getElementById('authGate');
+      const pinEl = document.getElementById('authPinInput');
+      document.getElementById('authErrMsg').textContent = '';
+      pinEl.value = '';
+      gate.style.display = 'flex';
+      setTimeout(() => pinEl.focus(), 80);
+    }
+
+    async function verifyCloudPin() {
+      const pinEl = document.getElementById('authPinInput');
+      const errEl = document.getElementById('authErrMsg');
+      const val = pinEl.value.trim();
+      if (!val) {
+        errEl.textContent = '請輸入登入密碼';
+        return;
+      }
+      const digest = await sha256Hex(CLOUD_PIN_SALT + val);
+      if (digest === CLOUD_PIN_HASH) {
+        const remember = document.getElementById('authRememberChk').checked;
+        if (remember) {
+          localStorage.setItem(CLOUD_AUTH_KEY, JSON.stringify({
+            h: CLOUD_PIN_HASH,
+            exp: Date.now() + 30 * 24 * 60 * 60 * 1000
+          }));
+        } else {
+          localStorage.removeItem(CLOUD_AUTH_KEY);
+          sessionStorage.setItem(CLOUD_AUTH_KEY, CLOUD_PIN_HASH);
+        }
+        document.getElementById('authGate').style.display = 'none';
+        document.getElementById('lockCloudBtn').style.display = 'inline-flex';
+        bootApp();
+      } else {
+        errEl.textContent = '❌ 密碼錯誤，請重新輸入';
+        pinEl.value = '';
+        pinEl.focus();
+      }
+    }
+
+    document.getElementById('authSubmitBtn').addEventListener('click', verifyCloudPin);
+    document.getElementById('authPinInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        verifyCloudPin();
+      }
+    });
+    document.getElementById('lockCloudBtn').addEventListener('click', () => {
+      localStorage.removeItem(CLOUD_AUTH_KEY);
+      sessionStorage.removeItem(CLOUD_AUTH_KEY);
+      showAuthGate();
+    });
+
+    // 啟動判定：GitHub Pages 雲端行動版需先通過密碼驗證；本機／區網版直接進入
+    if (location.hostname.endsWith('github.io')) {
+      if (hasValidCloudSession()) {
+        document.getElementById('lockCloudBtn').style.display = 'inline-flex';
+        bootApp();
+      } else {
+        showAuthGate();
+      }
+    } else {
+      bootApp();
+    }
   </script>
 </body>
 </html>
